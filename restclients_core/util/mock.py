@@ -146,21 +146,26 @@ def attempt_open_query_permutations(url, orig_file_path, is_header_file):
                                                                 f)]
 
     url_parts = url.split("/")
-    url_parts = url_parts[len(url_parts) - 1].split("?")
+    url_parts = url_parts[len(url_parts) - 1].split("?", 1)
 
-    base = url_parts[0]
-    params = url_parts[1]
+    base = convert_to_platform_safe(unquote(url_parts[0]))
+    params, method_suffix = _split_http_method(url_parts[1])
 
-    params = params.split("&")
+    params = [convert_to_platform_safe(unquote(p)) for p in params.split("&")]
 
-    # check to ensure that the base url matches
-    filenames = [f for f in filenames if f.startswith(base)]
+    matched_files = []
+    for f in filenames:
+        if is_header_file and not f.endswith(".http-headers"):
+            continue
+        stem = f.removesuffix(".http-headers") if is_header_file else f
+        stem, f_method_suffix = _split_http_method(stem)
+        normalized_stem = convert_to_platform_safe(unquote(stem))
+        if (f_method_suffix == method_suffix and
+                normalized_stem.startswith(base) and
+                all(param in normalized_stem for param in params)):
+            matched_files.append(f)
 
-    params = [convert_to_platform_safe(unquote(p)) for p in params]
-
-    # ensure that all parameters are there
-    for param in params:
-        filenames = [f for f in filenames if param in f]
+    filenames = matched_files
 
     # if we only have one file, return it
     if len(filenames) == 1:
@@ -173,6 +178,16 @@ def attempt_open_query_permutations(url, orig_file_path, is_header_file):
                                    "Multiple mock data files matched the " +
                                    "parameters provided!",
                                    404)
+
+
+def _split_http_method(value):
+    match = re.search(
+        r"\.(GET|HEAD|POST|PUT|DELETE|PATCH|OPTIONS)$", value
+    )
+    if match:
+        suffix = match.group(0)
+        return value[:-len(suffix)], suffix
+    return value, ""
 
 
 def _compare_file_name(orig_file_path, directory, filename):
